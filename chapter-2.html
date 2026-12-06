@@ -96,7 +96,8 @@ article[data-kind="exercise"] #bodyText{font-size:clamp(1rem,2vw,1.5rem);line-he
 <button id="edit" class="primary">Edit slide</button>
 <button id="add">Add slide</button>
 <button id="draw" aria-pressed="false">Draw</button>
-<button id="pasteImage">Paste image</button>
+<button id="pasteImage" title="Paste a copied image (Ctrl+V or ⌘+V)">Paste image</button>
+<button id="undoPaste" disabled>Undo paste</button>
 <button id="insert">Insert</button>
 <div id="inkControls" hidden>
 <label>Ink <input id="inkColor" type="color" value="#1d4ed8"></label>
@@ -127,7 +128,6 @@ article[data-kind="exercise"] #bodyText{font-size:clamp(1rem,2vw,1.5rem);line-he
 <label>Slide title<input id="titleInput" required></label>
 <label>Slide text<textarea id="bodyInput" rows="5"></textarea></label>
 <label>Classroom exercise<textarea id="exampleInput" rows="3"></textarea></label>
-<label>Add images<input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple></label>
 <div id="imageList"></div>
 <div class="actions">
 <button id="apply" class="primary" type="submit">Apply</button>
@@ -182,7 +182,6 @@ const form = byId('form');
 let current = 0;
 let draft = null;
 let adding = false;
-let pendingImages = false;
 let changed = false;
 
 function status(message) {
@@ -297,6 +296,7 @@ function renderPractice(slide) {
 
 function render(slide) {
   renderPractice(slide);
+  byId('undoPaste').disabled = !slide.images.some(image => image.pasteGroup);
   byId('titleText').textContent = slide.title || 'Untitled slide';
   byId('bodyText').textContent = slide.body;
   byId('bodyText').hidden = !slide.body;
@@ -407,7 +407,7 @@ byId('cancel').onclick = () => {
 };
 form.onsubmit = event => {
   event.preventDefault();
-  if (pendingImages || pendingPaste) return;
+  if (pendingPaste) return;
   preview();
   draft.title = draft.title.trim();
   if (!draft.title) return byId('titleInput').focus();
@@ -431,23 +431,6 @@ function readImage(file) {
   });
 }
 
-byId('imageInput').onchange = async event => {
-  const files = Array.from(event.target.files);
-  if (!files.length) return;
-  pendingImages = true;
-  for (const id of ['apply','cancel','imageInput']) byId(id).disabled = true;
-  try {
-    const results = await Promise.allSettled(files.map(readImage));
-    for (const result of results) if (result.status === 'fulfilled') draft.images.push(result.value);
-    renderImageList();
-    preview();
-    status(results.some(result => result.status === 'rejected') ? 'Some images could not be opened.' : '');
-  } finally {
-    pendingImages = false;
-    for (const id of ['apply','cancel','imageInput']) byId(id).disabled = false;
-    event.target.value = '';
-  }
-};
 
 function move(offset) {
   const other = current + offset;
@@ -649,7 +632,11 @@ byId('undoInk').onclick = () => {
   savePersonal('Last stroke removed.');
 };
 
-function attachImages(images, target, wasDraft) {
+function attachImages(images, target, wasDraft, fromClipboard = false) {
+  if (fromClipboard) {
+    const group = globalThis.crypto?.randomUUID?.() || String(Date.now()) + '-' + Math.random();
+    for (const image of images) image.pasteGroup = group;
+  }
   target.images.push(...images);
   if (wasDraft && draft === target) {
     renderImageList();
@@ -664,20 +651,20 @@ document.addEventListener('paste', async event => {
   const files = Array.from(event.clipboardData?.items || [])
     .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
     .map(item => item.getAsFile()).filter(Boolean);
-  if (!files.length || insertDialog.open || pendingPaste || pendingImages) return;
+  if (!files.length || insertDialog.open || pendingPaste) return;
   event.preventDefault();
   const target = draft || slides[current];
   const wasDraft = Boolean(draft);
   pendingPaste = true;
-  if (wasDraft) for (const id of ['apply','cancel','imageInput']) byId(id).disabled = true;
+  if (wasDraft) for (const id of ['apply','cancel']) byId(id).disabled = true;
   try {
     const images = await Promise.all(files.map(readImage));
-    attachImages(images, target, wasDraft);
+    attachImages(images, target, wasDraft, true);
   } catch {
     status('The pasted image could not be opened.');
   } finally {
     pendingPaste = false;
-    if (wasDraft) for (const id of ['apply','cancel','imageInput']) byId(id).disabled = false;
+    if (wasDraft) for (const id of ['apply','cancel']) byId(id).disabled = false;
   }
 });
 
@@ -760,13 +747,28 @@ insertForm.onsubmit = async event => {
   }
 };
 
+byId('undoPaste').onclick = () => {
+  if (pendingPaste) return;
+  const target = draft || slides[current];
+  const latest = target.images.findLast(image => image.pasteGroup)?.pasteGroup;
+  if (!latest) return;
+  target.images = target.images.filter(image => image.pasteGroup !== latest);
+  if (draft) {
+    renderImageList();
+    preview();
+  } else {
+    render(target);
+    savePersonal('Last paste undone.');
+  }
+};
+
 byId('pasteImage').onclick = async () => {
-  if (pendingPaste || pendingImages) return;
+  if (pendingPaste) return;
   const target = draft || slides[current];
   const wasDraft = Boolean(draft);
   pendingPaste = true;
   byId('pasteImage').disabled = true;
-  if (wasDraft) for (const id of ['apply','cancel','imageInput']) byId(id).disabled = true;
+  if (wasDraft) for (const id of ['apply','cancel']) byId(id).disabled = true;
   try {
     const clipboard = await navigator.clipboard.read();
     const images = [];
@@ -777,13 +779,13 @@ byId('pasteImage').onclick = async () => {
       images.push(await readImage(new File([blob], 'Pasted image', {type:mime})));
     }
     if (!images.length) throw new Error('No image in clipboard.');
-    attachImages(images, target, wasDraft);
+    attachImages(images, target, wasDraft, true);
   } catch {
-    status('Copy an image, then use Ctrl+V or ⌘+V, or choose an image through Insert.');
+    status('Copy an image, then use Ctrl+V or ⌘+V on this slide.');
   } finally {
     pendingPaste = false;
     byId('pasteImage').disabled = false;
-    if (wasDraft) for (const id of ['apply','cancel','imageInput']) byId(id).disabled = false;
+    if (wasDraft) for (const id of ['apply','cancel']) byId(id).disabled = false;
   }
 };
 
