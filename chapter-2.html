@@ -66,9 +66,6 @@ dialog form p{margin:.45rem 0}
 
 .course-link{color:#173f69;font-weight:650}
 #content.original figure img{width:100%;max-height:62dvh}
-#transcript{margin-top:1rem}
-#transcript summary{cursor:pointer;color:#173f69;font-weight:650}
-#transcript p{white-space:pre-wrap;line-height:1.55}
 article[data-kind="exercise"] #bodyText{font-size:clamp(1rem,2vw,1.5rem);line-height:1.65}
 
 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -120,7 +117,6 @@ article[data-kind="exercise"] #bodyText{font-size:clamp(1rem,2vw,1.5rem);line-he
 </div>
 <details id="exampleBox" hidden><summary>Exercise · 5 questions</summary><p id="exampleText"></p></details>
 <section id="practice" aria-label="Practice questions" hidden></section>
-<details id="transcript" hidden><summary>Slide text</summary><p></p></details>
 <div id="extras" hidden></div>
 <svg id="inkLayer" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg>
 </article>
@@ -324,11 +320,6 @@ function render(slide) {
   byId('content').classList.toggle('illustrated', Boolean(slide.body && slide.images.length));
   const original = slide.images.some(image => image.original);
   byId('titleText').classList.toggle('visually-hidden', original && !draft);
-  const transcript = byId('transcript');
-  if (transcript.dataset.slide !== String(current)) transcript.open = false;
-  transcript.dataset.slide = String(current);
-  transcript.hidden = !original || !slide.body || Boolean(draft);
-  transcript.querySelector('p').textContent = slide.body;
   byId('bodyText').hidden = !slide.body || (original && !draft);
   byId('content').classList.toggle('illustrated', Boolean(slide.body && slide.images.length && (!original || draft)));
   byId('content').classList.toggle('original', original && !draft);
