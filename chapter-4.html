@@ -85,6 +85,13 @@ article[data-kind="exercise"] #bodyText{font-size:clamp(1rem,2vw,1.5rem);line-he
 .quiz-options button[data-answer="right"]{border-color:#167051;background:#e5f5eb}
 .quiz-options button[data-answer="wrong"]{border-color:#a44738;background:#fff0eb}
 .quiz-feedback{margin:.4rem 0 0;padding:.45rem .6rem;background:white;border-left:3px solid #167051;font-size:.95rem}
+
+#pictures .enlargeImage{display:block;margin:.35rem auto .65rem;font-size:.85rem;min-height:34px}
+#imageViewer{box-sizing:border-box;width:min(96vw,1600px);max-width:none;height:94dvh;max-height:none;padding:.65rem;background:#fff;border:1px solid #ccd6e1;border-radius:.6rem}
+#imageViewer[open]{display:grid;grid-template-rows:auto minmax(0,1fr);gap:.5rem}
+#imageViewer form{display:flex;justify-content:flex-end}
+#imageViewer img{width:100%;height:100%;object-fit:contain}
+#imageViewer::backdrop{background:#0d1a2bce}
 </style>
 </head>
 <body>
@@ -120,6 +127,10 @@ article[data-kind="exercise"] #bodyText{font-size:clamp(1rem,2vw,1.5rem);line-he
 <section id="practice" aria-label="Practice questions" hidden></section>
 <div id="extras" hidden></div>
 <svg id="inkLayer" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg>
+<dialog id="imageViewer" aria-label="Enlarged image">
+  <form method="dialog"><button autofocus>Close image</button></form>
+  <img id="enlargedImage" alt="">
+</dialog>
 </article>
 </main>
 <section id="editor" aria-label="Slide editor" hidden>
@@ -294,6 +305,17 @@ function renderPractice(slide) {
   });
 }
 
+function openImageViewer(image) {
+  const enlarged = byId('enlargedImage');
+  enlarged.alt = image.alt || 'Enlarged slide image';
+  enlarged.src = image.currentSrc || image.src;
+  byId('imageViewer').showModal();
+}
+
+byId('imageViewer').addEventListener('close', () => {
+  byId('enlargedImage').removeAttribute('src');
+});
+
 function render(slide) {
   renderPractice(slide);
   byId('undoPaste').disabled = !slide.images.some(image => image.pasteGroup);
@@ -312,7 +334,14 @@ function render(slide) {
     const image = document.createElement('img');
     image.src = src;
     image.alt = label;
-    figure.append(image);
+    const enlarge = document.createElement('button');
+    enlarge.type = 'button';
+    enlarge.className = 'enlargeImage';
+    enlarge.textContent = 'Enlarge image';
+    enlarge.setAttribute('aria-label', 'Enlarge image' + (label ? ': ' + label : ''));
+    enlarge.setAttribute('aria-haspopup', 'dialog');
+    enlarge.onclick = () => openImageViewer(image);
+    figure.append(image, enlarge);
     return figure;
   }));
   gallery.hidden = !slide.images.length;
@@ -487,7 +516,7 @@ document.addEventListener('fullscreenchange', () => {
   byId('full').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
 });
 document.addEventListener('keydown', event => {
-  if (draft || insertDialog.open || event.target.closest('input, textarea, select') || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (draft || insertDialog.open || byId('imageViewer').open || event.target.closest('input, textarea, select') || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     event.preventDefault();
     show(current + (event.key === 'ArrowRight' ? 1 : -1));
@@ -651,7 +680,7 @@ document.addEventListener('paste', async event => {
   const files = Array.from(event.clipboardData?.items || [])
     .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
     .map(item => item.getAsFile()).filter(Boolean);
-  if (!files.length || insertDialog.open || pendingPaste) return;
+  if (!files.length || insertDialog.open || byId('imageViewer').open || pendingPaste) return;
   event.preventDefault();
   const target = draft || slides[current];
   const wasDraft = Boolean(draft);
