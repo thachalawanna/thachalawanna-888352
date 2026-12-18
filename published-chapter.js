@@ -48,6 +48,15 @@ function renderFormattedText(element, text, format) {
       html = html.replace(id + '.textContent = ' + expression + ';',
         () => 'renderFormattedText(' + id + ', (' + expression + ') || "", slide.textFormat?.' + field + ');');
     }
+    const originalLayout = /const original = slide\.images\.some\(image => image\.original\);\s*byId\('titleText'\)[\s\S]*?classList\.toggle\('original', original && !draft\);/;
+    html = html.replace(originalLayout, layout => layout
+      .replace('const original = slide.images.some(image => image.original);', `const original = slide.images.some(image => image.original);
+  const showEditableText = Boolean(draft) || ['title', 'body'].some(field => {
+    const format = slide.textFormat?.[field];
+    return Boolean(format?.step || format?.highlights?.length);
+  });`)
+      .replaceAll('original && !draft', 'original && !showEditableText')
+      .replace('(!original || draft)', '(!original || showEditableText)'));
     document.open();
     document.write(html);
     document.close();
