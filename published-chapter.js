@@ -1,23 +1,32 @@
 function renderFormattedText(element, text, format) {
+  const base = Number.isInteger(format?.step) && format.step >= -4 && format.step <= 6 ? format.step : 0;
   element.style.fontSize = '';
+  if (base) element.style.fontSize = Number.parseFloat(getComputedStyle(element).fontSize) * (1 + base * 0.12) + 'px';
   element.replaceChildren();
-  const step = format?.step;
-  if (Number.isInteger(step) && step >= -4 && step <= 6 && step !== 0) {
-    element.style.fontSize = Number.parseFloat(getComputedStyle(element).fontSize) * (1 + step * 0.12) + 'px';
+  const valid = range => Array.isArray(range) && Number.isInteger(range[0]) &&
+    Number.isInteger(range[1]) && range[0] >= 0 && range[1] > range[0] && range[1] <= text.length;
+  const highlights = Array.isArray(format?.highlights) ? format.highlights.filter(valid) : [];
+  const sizes = Array.isArray(format?.sizes) ? format.sizes.filter(range =>
+    valid(range) && Number.isInteger(range[2]) && range[2] >= -4 && range[2] <= 6) : [];
+  const breaks = [...new Set([0, text.length, ...[...highlights, ...sizes].flatMap(range => range.slice(0,2))])].sort((a,b) => a-b);
+  for (let i = 1; i < breaks.length; i++) {
+    const start = breaks[i-1];
+    const value = text.slice(start, breaks[i]);
+    const marked = highlights.some(([a,b]) => a <= start && start < b);
+    const step = sizes.find(([a,b]) => a <= start && start < b)?.[2] ?? base;
+    if (!marked && step === base) {
+      element.append(value);
+      continue;
+    }
+    const span = document.createElement(marked ? 'mark' : 'span');
+    if (marked) {
+      span.style.backgroundColor = '#fff08a';
+      span.style.color = '#172536';
+    }
+    if (step !== base) span.style.fontSize = (1 + step * 0.12) / (1 + base * 0.12) * 100 + '%';
+    span.textContent = value;
+    element.append(span);
   }
-  let cursor = 0;
-  for (const range of Array.isArray(format?.highlights) ? format.highlights : []) {
-    if (!Array.isArray(range)) continue;
-    const [start, end] = range;
-    if (!Number.isInteger(start) || !Number.isInteger(end) || start < cursor || end <= start || end > text.length) continue;
-    const mark = document.createElement('mark');
-    mark.style.backgroundColor = '#fff08a';
-    mark.style.color = '#172536';
-    mark.textContent = text.slice(start, end);
-    element.append(text.slice(cursor, start), mark);
-    cursor = end;
-  }
-  element.append(text.slice(cursor));
 }
 
 (async () => {
@@ -53,7 +62,7 @@ function renderFormattedText(element, text, format) {
       .replace('const original = slide.images.some(image => image.original);', `const original = slide.images.some(image => image.original);
   const showEditableText = Boolean(draft) || ['title', 'body'].some(field => {
     const format = slide.textFormat?.[field];
-    return Boolean(format?.step || format?.highlights?.length);
+    return Boolean(format?.step || format?.highlights?.length || format?.sizes?.length);
   });`)
       .replaceAll('original && !draft', 'original && !showEditableText')
       .replace('(!original || draft)', '(!original || showEditableText)'));
